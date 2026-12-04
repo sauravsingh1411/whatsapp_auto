@@ -1,77 +1,84 @@
-# WhatsApp group countdown rename
+# Christmas WhatsApp group countdown
 
-Keeps a WhatsApp group title updated every night at **00:00** (Europe/Berlin by default):
+Renames your WhatsApp group every night at **00:00 Europe/Berlin**:
 
-- On the 4th → `21 days to go` (because `25 − 4`)
-- On the 25th → `0 days to go`
-- After the 25th → counts down to next month’s 25th
+| When | Group name |
+|------|------------|
+| Dec 4 evening | `20 days to go` |
+| After tonight’s midnight | `19 days to go` |
+| … | … |
+| Christmas (25 Dec) | `Merry Christmas` |
 
-After a one-time QR link, leave the process running and it renames the group for you.
+Runs in the cloud so **your PC can stay off**. You only need a browser once to scan a QR code.
 
-## Setup (once)
+---
 
-1. Install Node 20+.
+## What you do now (Railway — ~10 minutes)
+
+### 1. Open the repo
+https://github.com/sauravsingh1411/whatsapp_auto
+
+### 2. Create a Railway project
+1. Go to [railway.app](https://railway.app) → sign in with GitHub  
+2. **New Project** → **Deploy from GitHub repo** → pick `whatsapp_auto`  
+3. Wait for the first deploy (it will crash until variables are set — that’s OK)
+
+### 3. Add a volume (keeps the WhatsApp login)
+1. In the service → **Settings** → **Volumes** (or **Data**)  
+2. Add a volume mounted at `/data`  
+3. This stores `auth_info` so you don’t rescan QR after restarts
+
+### 4. Set variables
+Service → **Variables**:
+
+| Name | Value |
+|------|--------|
+| `TARGET_DATE` | `2026-12-25` |
+| `TIMEZONE` | `Europe/Berlin` |
+| `NAME_TEMPLATE` | `{{days}} days to go` |
+| `ZERO_NAME` | `Merry Christmas` |
+| `DONE_NAME` | `Merry Christmas` |
+| `AUTH_DIR` | `/data/auth_info` |
+| `GROUP_JID` | *(leave empty for now — fill in step 6)* |
+
+### 5. Link WhatsApp (one-time QR)
+1. Temporarily change the start command to list groups:  
+   **Settings → Deploy → Custom start command:** `node src/list-groups.js`  
+   (or add a second one-off service with that command)  
+2. Open **Deployments → Logs**  
+3. A QR code appears — on your phone: **WhatsApp → ⋮ / Settings → Linked devices → Link a device** → scan it  
+4. Logs will print your groups like:
+   ```text
+   - My Christmas Group
+     GROUP_JID=120363...@g.us
+   ```
+5. Copy that id into the `GROUP_JID` variable  
+6. Set start command back to `npm start` (or clear custom command) and **Redeploy**
+
+You must be a **group admin** (can edit the group name).
+
+### 6. Leave it
+After a successful deploy you should see in logs:
+
+```text
+[startup] "20 days to go" ...
+Scheduled every day at 00:00 (Europe/Berlin) until 2026-12-25.
+```
+
+Your PC can stay off. Railway keeps the bot online until Christmas; then it sets **Merry Christmas** and exits.
+
+---
+
+## Local test (optional)
 
 ```bash
 npm install
 cp .env.example .env
-```
-
-2. Link WhatsApp and list your groups:
-
-```bash
-npm run list-groups
-```
-
-Scan the QR code in the terminal with **WhatsApp → Linked devices**. Copy the `GROUP_JID=` line for your group into `.env`.
-
-3. Confirm `.env`:
-
-```env
-GROUP_JID=120363...@g.us
-TARGET_DAY=25
-TIMEZONE=Europe/Berlin
-NAME_TEMPLATE={{days}} days to go
-ZERO_NAME=0 days to go
-```
-
-Your WhatsApp number must be able to **edit the group subject** (admin).
-
-## Run (always on)
-
-```bash
+# set GROUP_JID after: npm run list-groups
 npm start
-```
-
-On start it renames immediately, then again every day at `00:00` in `TIMEZONE`.
-
-Keep this process running on a machine that stays online (home PC, VPS, Raspberry Pi). Session files live in `auth_info/` — do not delete them or you’ll need to scan again.
-
-### Optional: systemd (Linux VPS)
-
-```ini
-# /etc/systemd/system/whatsapp-countdown.service
-[Unit]
-Description=WhatsApp group countdown rename
-After=network.target
-
-[Service]
-Type=simple
-WorkingDirectory=/path/to/whatsapp_auto
-ExecStart=/usr/bin/npm start
-Restart=always
-RestartSec=5
-Environment=NODE_ENV=production
-
-[Install]
-WantedBy=multi-user.target
-```
-
-```bash
-sudo systemctl enable --now whatsapp-countdown
 ```
 
 ## Notes
 
-- Uses [Baileys](https://github.com/WhiskeySockets/Baileys) (unofficial WhatsApp Web library). Use a secondary/linked device; don’t spam other automations on the same account.
-- Cursor web publish hosting cannot keep a WhatsApp Web socket + QR session alive — this is meant to run as a Node process on your own always-on host.
+- Uses [Baileys](https://github.com/WhiskeySockets/Baileys) (unofficial WhatsApp Web). Link a device; don’t run heavy spam bots on the same account.  
+- Alternatives to Railway with a persistent disk: [Render](https://render.com) background worker, [Fly.io](https://fly.io) + volume, any cheap VPS (`npm start` under systemd).

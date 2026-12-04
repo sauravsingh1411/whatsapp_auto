@@ -1,17 +1,33 @@
 import assert from "node:assert/strict";
-import { daysUntilTargetDay, formatGroupName } from "./countdown.js";
+import {
+  daysUntilTargetDate,
+  formatGroupName,
+  zonedMidnightMs,
+} from "./countdown.js";
 
-// Fixed instants: use UTC noon so Berlin date matches calendar day in winter
-function atBerlinDate(year, month, day) {
-  // Construct a UTC time that is safely midday in Europe/Berlin
-  return new Date(Date.UTC(year, month - 1, day, 11, 0, 0));
-}
+const TZ = "Europe/Berlin";
+const XMAS = "2026-12-25";
 
-assert.equal(daysUntilTargetDay(atBerlinDate(2026, 12, 4), 25, "Europe/Berlin"), 21);
-assert.equal(daysUntilTargetDay(atBerlinDate(2026, 12, 25), 25, "Europe/Berlin"), 0);
-assert.equal(daysUntilTargetDay(atBerlinDate(2026, 12, 26), 25, "Europe/Berlin"), 30); // Jan 25 2027
-assert.equal(formatGroupName(21, "{{days}} days to go", "0 days to go"), "21 days to go");
-assert.equal(formatGroupName(0, "{{days}} days to go", "0 days to go"), "0 days to go");
-assert.equal(formatGroupName(1, "{{days}} days to go", "0 days to go"), "1 day to go");
+// Dec 4 2026 ~18:51 UTC (=19:51 Berlin winter) → 20 whole days left until Xmas midnight
+assert.equal(
+  daysUntilTargetDate(new Date("2026-12-04T18:51:00Z"), XMAS, TZ),
+  20,
+);
+
+// Just after midnight Dec 5 Berlin (Dec 4 23:01 UTC) → 19
+assert.equal(
+  daysUntilTargetDate(new Date("2026-12-04T23:01:00Z"), XMAS, TZ),
+  19,
+);
+
+// Christmas midnight Berlin
+assert.equal(
+  daysUntilTargetDate(new Date(zonedMidnightMs(XMAS, TZ)), XMAS, TZ),
+  0,
+);
+
+assert.equal(formatGroupName(20, "{{days}} days to go", "Merry Christmas"), "20 days to go");
+assert.equal(formatGroupName(1, "{{days}} days to go", "Merry Christmas"), "1 day to go");
+assert.equal(formatGroupName(0, "{{days}} days to go", "Merry Christmas"), "Merry Christmas");
 
 console.log("countdown tests passed");

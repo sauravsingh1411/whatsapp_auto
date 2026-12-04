@@ -1,45 +1,62 @@
 import cron from "node-cron";
+import {
+  daysUntilTargetDate,
+  formatGroupName,
+  isPastTargetDate,
+} from "./countdown.js";
 import { loadConfig } from "./config.js";
-import { daysUntilTargetDay, formatGroupName } from "./countdown.js";
 import { connectWhatsApp, renameGroup } from "./whatsapp.js";
 
 async function applyCountdownName(sock, config, reason) {
-  const days = daysUntilTargetDay(new Date(), config.targetDay, config.timeZone);
-  const name = formatGroupName(days, config.nameTemplate, config.zeroName);
+  const now = new Date();
+  const past = isPastTargetDate(now, config.targetDate, config.timeZone);
+  const days = daysUntilTargetDate(now, config.targetDate, config.timeZone);
+  const name = past
+    ? config.doneName
+    : formatGroupName(days, config.nameTemplate, config.zeroName);
 
-  console.log(`[${reason}] Setting group name to: "${name}" (${days} day(s) until day ${config.targetDay})`);
+  console.log(
+    `[${reason}] "${name}" (${past ? "Christmas reached" : `${days} day(s) left until ${config.targetDate}`})`,
+  );
   await renameGroup(sock, config.groupJid, name);
   console.log(`[${reason}] Done.`);
+  return { past, days, name };
 }
 
 async function main() {
   const config = loadConfig({ requireGroup: true });
   console.log(
-    `Relay countdown bot\n` +
+    `Christmas countdown bot\n` +
       `  group: ${config.groupJid}\n` +
-      `  target day: ${config.targetDay}\n` +
-      `  timezone: ${config.timeZone}\n` +
+      `  target: ${config.targetDate} 00:00 ${config.timeZone}\n` +
       `  template: ${config.nameTemplate}\n`,
   );
 
   const sock = await connectWhatsApp(config.authDir);
 
-  // Update immediately so you don't wait until midnight
   try {
-    await applyCountdownName(sock, config, "startup");
+    const result = await applyCountdownName(sock, config, "startup");
+    if (result.past) {
+      console.log("Target date already reached — final name set. Exiting.");
+      process.exit(0);
+    }
   } catch (err) {
     console.error("Startup rename failed:", err.message || err);
     console.error(
-      "Check GROUP_JID (npm run list-groups) and that this number can edit the group name.",
+      "Check GROUP_JID and that this number can edit the group name.",
     );
   }
 
-  // Every day at 00:00 in the configured timezone
   const job = cron.schedule(
     "0 0 * * *",
     async () => {
       try {
-        await applyCountdownName(sock, config, "midnight");
+        const result = await applyCountdownName(sock, config, "midnight");
+        if (result.past) {
+          console.log("Christmas reached — stopping scheduler.");
+          job.stop();
+          process.exit(0);
+        }
       } catch (err) {
         console.error("Midnight rename failed:", err.message || err);
       }
@@ -48,7 +65,7 @@ async function main() {
   );
 
   console.log(
-    `Scheduled: every day at 00:00 (${config.timeZone}). Keep this process running.`,
+    `Scheduled every day at 00:00 (${config.timeZone}) until ${config.targetDate}.`,
   );
 
   const shutdown = () => {
