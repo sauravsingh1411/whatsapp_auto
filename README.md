@@ -1,6 +1,6 @@
 # Christmas WhatsApp group countdown
 
-Renames your WhatsApp group every night at **00:00 Europe/Berlin**:
+Renames your WhatsApp group every night at **00:00 Indian time (Asia/Kolkata)**:
 
 | When | Group name |
 |------|------------|
@@ -34,7 +34,7 @@ Service → **Variables**:
 | Name | Value |
 |------|--------|
 | `TARGET_DATE` | `2026-12-25` |
-| `TIMEZONE` | `Europe/Berlin` |
+| `TIMEZONE` | `Asia/Kolkata` |
 | `NAME_TEMPLATE` | `{{days}} days to go` |
 | `ZERO_NAME` | `Merry Christmas` |
 | `DONE_NAME` | `Merry Christmas` |
@@ -62,7 +62,7 @@ After a successful deploy you should see in logs:
 
 ```text
 [startup] "20 days to go" ...
-Scheduled every day at 00:00 (Europe/Berlin) until 2026-12-25.
+Scheduled every day at 00:00 (Asia/Kolkata) until 2026-12-25.
 ```
 
 Your PC can stay off. Railway keeps the bot online until Christmas; then it sets **Merry Christmas** and exits.

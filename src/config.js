@@ -21,7 +21,7 @@ export function loadConfig({ requireGroup = true } = {}) {
       ? required("GROUP_JID")
       : process.env.GROUP_JID?.trim() || "",
     targetDate,
-    timeZone: process.env.TIMEZONE?.trim() || "Europe/Berlin",
+    timeZone: process.env.TIMEZONE?.trim() || "Asia/Kolkata",
     nameTemplate: process.env.NAME_TEMPLATE?.trim() || "{{days}} days to go",
     zeroName: process.env.ZERO_NAME?.trim() || "Merry Christmas",
     doneName: process.env.DONE_NAME?.trim() || "Merry Christmas",

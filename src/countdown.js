@@ -1,7 +1,7 @@
 /**
  * Whole days left until TARGET_DATE at 00:00 in `timeZone`.
  *
- * Example (Europe/Berlin, Christmas 2026-12-25):
+ * Example (Asia/Kolkata / IST, Christmas 2026-12-25):
  *   Dec 4 evening  -> 20
  *   Dec 5 00:01    -> 19
  *   Dec 25 00:00   -> 0
@@ -9,7 +9,7 @@
 export function daysUntilTargetDate(
   now = new Date(),
   targetDate = "2026-12-25",
-  timeZone = "Europe/Berlin",
+  timeZone = "Asia/Kolkata",
 ) {
   const targetMs = zonedMidnightMs(targetDate, timeZone);
   const diffMs = targetMs - now.getTime();
@@ -20,7 +20,7 @@ export function daysUntilTargetDate(
 export function isPastTargetDate(
   now = new Date(),
   targetDate = "2026-12-25",
-  timeZone = "Europe/Berlin",
+  timeZone = "Asia/Kolkata",
 ) {
   return now.getTime() >= zonedMidnightMs(targetDate, timeZone);
 }

@@ -5,22 +5,22 @@ import {
   zonedMidnightMs,
 } from "./countdown.js";
 
-const TZ = "Europe/Berlin";
+const TZ = "Asia/Kolkata";
 const XMAS = "2026-12-25";
 
-// Dec 4 2026 ~18:51 UTC (=19:51 Berlin winter) → 20 whole days left until Xmas midnight
+// Dec 4 2026 ~18:51 IST (=13:21 UTC) → 20 whole days left until Xmas midnight IST
 assert.equal(
-  daysUntilTargetDate(new Date("2026-12-04T18:51:00Z"), XMAS, TZ),
+  daysUntilTargetDate(new Date("2026-12-04T13:21:00Z"), XMAS, TZ),
   20,
 );
 
-// Just after midnight Dec 5 Berlin (Dec 4 23:01 UTC) → 19
+// Just after midnight Dec 5 IST (Dec 4 18:31 UTC) → 19
 assert.equal(
-  daysUntilTargetDate(new Date("2026-12-04T23:01:00Z"), XMAS, TZ),
+  daysUntilTargetDate(new Date("2026-12-04T18:31:00Z"), XMAS, TZ),
   19,
 );
 
-// Christmas midnight Berlin
+// Christmas midnight IST
 assert.equal(
   daysUntilTargetDate(new Date(zonedMidnightMs(XMAS, TZ)), XMAS, TZ),
   0,
