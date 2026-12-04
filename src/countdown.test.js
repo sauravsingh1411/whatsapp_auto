@@ -26,8 +26,17 @@ assert.equal(
   0,
 );
 
-assert.equal(formatGroupName(20, "{{days}} days to go", "Merry Christmas"), "20 days to go");
-assert.equal(formatGroupName(1, "{{days}} days to go", "Merry Christmas"), "1 day to go");
-assert.equal(formatGroupName(0, "{{days}} days to go", "Merry Christmas"), "Merry Christmas");
+assert.equal(
+  formatGroupName(20, "{{days}} days to go 🤩", "Merry Christmas 🤩"),
+  "20 days to go 🤩",
+);
+assert.equal(
+  formatGroupName(1, "{{days}} days to go 🤩", "Merry Christmas 🤩"),
+  "1 day to go 🤩",
+);
+assert.equal(
+  formatGroupName(0, "{{days}} days to go 🤩", "Merry Christmas 🤩"),
+  "Merry Christmas 🤩",
+);
 
 console.log("countdown tests passed");

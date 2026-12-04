@@ -4,10 +4,10 @@ Renames your WhatsApp group every night at **00:00 Indian time (Asia/Kolkata)**:
 
 | When | Group name |
 |------|------------|
-| Dec 4 evening | `20 days to go` |
-| After tonight’s midnight | `19 days to go` |
+| Dec 4 evening | `20 days to go 🤩` |
+| After midnight IST | `19 days to go 🤩` |
 | … | … |
-| Christmas (25 Dec) | `Merry Christmas` |
+| Christmas (25 Dec) | `Merry Christmas 🤩` |
 
 Runs on Railway so **your PC can stay off**.
 
@@ -31,9 +31,9 @@ https://github.com/sauravsingh1411/whatsapp_auto
 | `PHONE_NUMBER` | `91XXXXXXXXXX` (your WhatsApp number, country code, **digits only**) |
 | `TARGET_DATE` | `2026-12-25` |
 | `TIMEZONE` | `Asia/Kolkata` |
-| `NAME_TEMPLATE` | `{{days}} days to go` |
-| `ZERO_NAME` | `Merry Christmas` |
-| `DONE_NAME` | `Merry Christmas` |
+| `NAME_TEMPLATE` | `{{days}} days to go 🤩` |
+| `ZERO_NAME` | `Merry Christmas 🤩` |
+| `DONE_NAME` | `Merry Christmas 🤩` |
 | `AUTH_DIR` | `/data/auth_info` |
 | `GROUP_JID` | *(add after linking — see below)* |
 

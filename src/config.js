@@ -28,9 +28,10 @@ export function loadConfig({ requireGroup = true } = {}) {
     ).replace(/\D/g, ""),
     targetDate,
     timeZone: process.env.TIMEZONE?.trim() || "Asia/Kolkata",
-    nameTemplate: process.env.NAME_TEMPLATE?.trim() || "{{days}} days to go",
-    zeroName: process.env.ZERO_NAME?.trim() || "Merry Christmas",
-    doneName: process.env.DONE_NAME?.trim() || "Merry Christmas",
+    nameTemplate:
+      process.env.NAME_TEMPLATE?.trim() || "{{days}} days to go 🤩",
+    zeroName: process.env.ZERO_NAME?.trim() || "Merry Christmas 🤩",
+    doneName: process.env.DONE_NAME?.trim() || "Merry Christmas 🤩",
     authDir: process.env.AUTH_DIR?.trim() || "auth_info",
   };
 }
