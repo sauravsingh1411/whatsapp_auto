@@ -38,22 +38,30 @@ async function setupMode(sock) {
     try {
       const groups = await listGroups(sock);
       if (!groups.length) {
-        console.log("No groups found yet (wait until WhatsApp is linked).");
+        console.log(
+          "No groups found yet — WhatsApp is linked, waiting for group sync…",
+        );
         return;
       }
-      console.log("\nYour groups:\n");
-      for (const g of groups.sort((a, b) => a.subject.localeCompare(b.subject))) {
+      console.log(`\nYour groups (${groups.length}):\n`);
+      const sorted = [...groups].sort((a, b) =>
+        String(a.subject).localeCompare(String(b.subject)),
+      );
+      for (const g of sorted) {
         console.log(`- ${g.subject}`);
         console.log(`  GROUP_JID=${g.id}\n`);
       }
+      console.log(
+        "Copy the GROUP_JID for your Christmas group into Railway Variables, then Redeploy.\n",
+      );
     } catch (err) {
       console.error("Could not list groups yet:", err.message || err);
     }
   };
 
-  await printGroups();
-  // Keep process alive so Railway does not mark CRASHED; refresh list every 2 min
-  setInterval(printGroups, 120_000);
+  // Baileys often needs a moment after link before groups are available
+  setTimeout(printGroups, 3000);
+  setInterval(printGroups, 60_000);
   console.log("Waiting for GROUP_JID… (process stays running)");
 }
 

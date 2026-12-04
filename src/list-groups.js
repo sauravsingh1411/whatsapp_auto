@@ -12,7 +12,10 @@ async function main() {
     console.log("No groups found on this account.");
   } else {
     console.log("\nYour groups:\n");
-    for (const g of groups.sort((a, b) => a.subject.localeCompare(b.subject))) {
+    const sorted = [...groups].sort((a, b) =>
+      String(a.subject).localeCompare(String(b.subject)),
+    );
+    for (const g of sorted) {
       console.log(`- ${g.subject}`);
       console.log(`  GROUP_JID=${g.id}  (${g.size} members)\n`);
     }

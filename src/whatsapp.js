@@ -150,12 +150,15 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
 }
 
 export async function listGroups(sock) {
-  const groups = await sock.groupFetchAllParticipating();
-  return Object.values(groups).map((g) => ({
-    id: g.id,
-    subject: g.subject,
-    size: g.participants?.length ?? 0,
-  }));
+  const raw = await sock.groupFetchAllParticipating();
+  const list = Object.values(raw || {}).filter(Boolean);
+  return list
+    .map((g) => ({
+      id: g.id || g.jid || "",
+      subject: g.subject || g.name || "(unnamed group)",
+      size: Array.isArray(g.participants) ? g.participants.length : 0,
+    }))
+    .filter((g) => g.id);
 }
 
 export async function renameGroup(sock, groupJid, subject) {
