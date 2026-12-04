@@ -3,7 +3,9 @@ import { connectWhatsApp, listGroups } from "./whatsapp.js";
 
 async function main() {
   const config = loadConfig({ requireGroup: false });
-  const sock = await connectWhatsApp(config.authDir);
+  const sock = await connectWhatsApp(config.authDir, {
+    phoneNumber: config.phoneNumber,
+  });
   const groups = await listGroups(sock);
 
   if (groups.length === 0) {

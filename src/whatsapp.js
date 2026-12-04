@@ -6,24 +6,30 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 import { Boom } from "@hapi/boom";
 import fs from "node:fs";
-import qrcode from "qrcode-terminal";
 import P from "pino";
 
 const logger = P({ level: process.env.LOG_LEVEL || "warn" });
 
+function digitsOnly(value) {
+  return String(value || "").replace(/\D/g, "");
+}
+
 /**
  * Connect with persistent auth under authDir.
- * Returns a thin proxy that always points at the current socket after reconnects.
+ * Prefer PHONE_NUMBER pairing code (works in Railway logs).
+ * Falls back to a scannable QR *image link* (ASCII QR breaks in web logs).
  */
-export async function connectWhatsApp(authDir) {
+export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
   fs.mkdirSync(authDir, { recursive: true });
 
   let sock = null;
   let openedOnce = false;
+  let pairingRequested = false;
 
   async function start() {
     const { state, saveCreds } = await useMultiFileAuthState(authDir);
     const { version } = await fetchLatestBaileysVersion();
+    const phone = digitsOnly(phoneNumber);
 
     sock = makeWASocket({
       version,
@@ -40,8 +46,24 @@ export async function connectWhatsApp(authDir) {
       const { connection, lastDisconnect, qr } = update;
 
       if (qr) {
-        console.log("\nScan this QR with WhatsApp → Linked devices:\n");
-        qrcode.generate(qr, { small: true });
+        const qrUrl =
+          "https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=" +
+          encodeURIComponent(qr);
+        console.log("\n========== LINK WHATSAPP ==========");
+        console.log("Railway log QR images are hard to scan.");
+        console.log("Open this link on your phone and scan it in WhatsApp:");
+        console.log(qrUrl);
+        console.log(
+          "WhatsApp → Linked devices → Link a device → scan the image",
+        );
+        if (!phone) {
+          console.log(
+            "\nBetter: set Railway variable PHONE_NUMBER=91XXXXXXXXXX",
+            "\n(your number with country code, digits only), redeploy,",
+            "\nthen use the pairing code from logs instead.",
+          );
+        }
+        console.log("===================================\n");
       }
 
       if (connection === "open") {
@@ -55,7 +77,7 @@ export async function connectWhatsApp(authDir) {
         console.log(
           `Connection closed (status ${status}). ${
             loggedOut
-              ? "Logged out — delete auth_info/ and scan again."
+              ? "Logged out — clear the /data volume auth and link again."
               : "Reconnecting…"
           }`,
         );
@@ -70,6 +92,31 @@ export async function connectWhatsApp(authDir) {
         }, 2000);
       }
     });
+
+    // Pairing code (recommended on Railway)
+    if (!state.creds.registered && phone && !pairingRequested) {
+      pairingRequested = true;
+      setTimeout(async () => {
+        try {
+          const code = await sock.requestPairingCode(phone);
+          console.log("\n========== PAIRING CODE ==========");
+          console.log(`Phone: ${phone}`);
+          console.log(`Code:  ${code}`);
+          console.log(
+            "On your phone: WhatsApp → Linked devices → Link a device",
+          );
+          console.log('→ "Link with phone number instead" → enter this code');
+          console.log("==================================\n");
+        } catch (err) {
+          console.error("Could not request pairing code:", err.message || err);
+          console.log("Use the QR image link printed above instead.");
+        }
+      }, 3000);
+    } else if (!state.creds.registered && !phone) {
+      console.log(
+        "\nTip: set PHONE_NUMBER=91XXXXXXXXXX in Railway Variables for an easy pairing code.\n",
+      );
+    }
   }
 
   await start();
@@ -84,7 +131,7 @@ export async function connectWhatsApp(authDir) {
         clearInterval(timer);
         reject(
           new Error(
-            "Timed out waiting for WhatsApp connection (10 min). Scan the QR code.",
+            "Timed out waiting for WhatsApp (10 min). Use the pairing code or QR image link in the logs.",
           ),
         );
       }

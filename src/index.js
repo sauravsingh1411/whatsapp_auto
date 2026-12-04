@@ -117,7 +117,9 @@ async function main() {
   console.log(`Timezone: ${config.timeZone}`);
   console.log(`Target:   ${config.targetDate}`);
 
-  const sock = await connectWhatsApp(config.authDir);
+  const sock = await connectWhatsApp(config.authDir, {
+    phoneNumber: config.phoneNumber,
+  });
 
   if (!config.groupJid) {
     await setupMode(sock);

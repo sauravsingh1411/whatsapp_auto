@@ -20,6 +20,12 @@ export function loadConfig({ requireGroup = true } = {}) {
     groupJid: requireGroup
       ? required("GROUP_JID")
       : process.env.GROUP_JID?.trim() || "",
+    // Digits only with country code, e.g. 919876543210 (India)
+    phoneNumber: (
+      process.env.PHONE_NUMBER ||
+      process.env.WHATSAPP_PHONE ||
+      ""
+    ).replace(/\D/g, ""),
     targetDate,
     timeZone: process.env.TIMEZONE?.trim() || "Asia/Kolkata",
     nameTemplate: process.env.NAME_TEMPLATE?.trim() || "{{days}} days to go",
