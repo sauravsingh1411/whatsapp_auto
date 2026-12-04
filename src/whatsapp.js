@@ -5,6 +5,7 @@ import makeWASocket, {
   useMultiFileAuthState,
 } from "@whiskeysockets/baileys";
 import { Boom } from "@hapi/boom";
+import fs from "node:fs";
 import qrcode from "qrcode-terminal";
 import P from "pino";
 
@@ -15,6 +16,8 @@ const logger = P({ level: process.env.LOG_LEVEL || "warn" });
  * Returns a thin proxy that always points at the current socket after reconnects.
  */
 export async function connectWhatsApp(authDir) {
+  fs.mkdirSync(authDir, { recursive: true });
+
   let sock = null;
   let openedOnce = false;
 

@@ -39,33 +39,31 @@ Service → **Variables**:
 | `ZERO_NAME` | `Merry Christmas` |
 | `DONE_NAME` | `Merry Christmas` |
 | `AUTH_DIR` | `/data/auth_info` |
-| `GROUP_JID` | *(leave empty for now — fill in step 6)* |
+| `GROUP_JID` | *(leave empty for now — fill in after QR)* |
 
 ### 5. Link WhatsApp (one-time QR)
-1. Temporarily change the start command to list groups:  
-   **Settings → Deploy → Custom start command:** `node src/list-groups.js`  
-   (or add a second one-off service with that command)  
-2. Open **Deployments → Logs**  
-3. A QR code appears — on your phone: **WhatsApp → ⋮ / Settings → Linked devices → Link a device** → scan it  
-4. Logs will print your groups like:
+1. Open **Deployments → Logs** (latest build stays **Online** even without `GROUP_JID`)  
+2. A QR code appears in the logs — on your phone: **WhatsApp → Linked devices → Link a device** → scan it  
+3. Logs will print your groups like:
    ```text
    - My Christmas Group
      GROUP_JID=120363...@g.us
    ```
-5. Copy that id into the `GROUP_JID` variable  
-6. Set start command back to `npm start` (or clear custom command) and **Redeploy**
+4. Paste that value into the `GROUP_JID` variable and **Redeploy**
 
 You must be a **group admin** (can edit the group name).
 
+If status is still **CRASHED**, click **Logs** on the failed deploy and read the error; then hit **Restart** after the new GitHub deploy finishes.
+
 ### 6. Leave it
-After a successful deploy you should see in logs:
+After a successful deploy with `GROUP_JID` set you should see:
 
 ```text
 [startup] "20 days to go" ...
 Scheduled every day at 00:00 (Asia/Kolkata) until 2026-12-25.
 ```
 
-Your PC can stay off. Railway keeps the bot online until Christmas; then it sets **Merry Christmas** and exits.
+Your PC can stay off. Railway keeps the bot online until Christmas; then it sets **Merry Christmas**.
 
 ---
 

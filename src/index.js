@@ -1,11 +1,12 @@
 import cron from "node-cron";
+import fs from "node:fs";
 import {
   daysUntilTargetDate,
   formatGroupName,
   isPastTargetDate,
 } from "./countdown.js";
 import { loadConfig } from "./config.js";
-import { connectWhatsApp, renameGroup } from "./whatsapp.js";
+import { connectWhatsApp, listGroups, renameGroup } from "./whatsapp.js";
 
 async function applyCountdownName(sock, config, reason) {
   const now = new Date();
@@ -23,8 +24,40 @@ async function applyCountdownName(sock, config, reason) {
   return { past, days, name };
 }
 
-async function main() {
-  const config = loadConfig({ requireGroup: true });
+async function setupMode(sock) {
+  console.log(
+    "\n========== SETUP MODE ==========\n" +
+      "GROUP_JID is not set yet.\n" +
+      "1) Scan the QR above in WhatsApp → Linked devices (if shown)\n" +
+      "2) Copy GROUP_JID from the list below into Railway Variables\n" +
+      "3) Redeploy\n" +
+      "================================\n",
+  );
+
+  const printGroups = async () => {
+    try {
+      const groups = await listGroups(sock);
+      if (!groups.length) {
+        console.log("No groups found yet (wait until WhatsApp is linked).");
+        return;
+      }
+      console.log("\nYour groups:\n");
+      for (const g of groups.sort((a, b) => a.subject.localeCompare(b.subject))) {
+        console.log(`- ${g.subject}`);
+        console.log(`  GROUP_JID=${g.id}\n`);
+      }
+    } catch (err) {
+      console.error("Could not list groups yet:", err.message || err);
+    }
+  };
+
+  await printGroups();
+  // Keep process alive so Railway does not mark CRASHED; refresh list every 2 min
+  setInterval(printGroups, 120_000);
+  console.log("Waiting for GROUP_JID… (process stays running)");
+}
+
+async function runCountdown(sock, config) {
   console.log(
     `Christmas countdown bot\n` +
       `  group: ${config.groupJid}\n` +
@@ -32,19 +65,18 @@ async function main() {
       `  template: ${config.nameTemplate}\n`,
   );
 
-  const sock = await connectWhatsApp(config.authDir);
-
   try {
     const result = await applyCountdownName(sock, config, "startup");
     if (result.past) {
-      console.log("Target date already reached — final name set. Exiting.");
-      process.exit(0);
+      console.log("Target date already reached — final name set. Idling.");
+      return;
     }
   } catch (err) {
     console.error("Startup rename failed:", err.message || err);
     console.error(
       "Check GROUP_JID and that this number can edit the group name.",
     );
+    // Stay alive so you can fix variables without a crash loop
   }
 
   const job = cron.schedule(
@@ -53,9 +85,8 @@ async function main() {
       try {
         const result = await applyCountdownName(sock, config, "midnight");
         if (result.past) {
-          console.log("Christmas reached — stopping scheduler.");
+          console.log("Christmas reached — final name set.");
           job.stop();
-          process.exit(0);
         }
       } catch (err) {
         console.error("Midnight rename failed:", err.message || err);
@@ -68,16 +99,36 @@ async function main() {
     `Scheduled every day at 00:00 (${config.timeZone}) until ${config.targetDate}.`,
   );
 
-  const shutdown = () => {
+  process.on("SIGINT", () => {
     job.stop();
-    console.log("Stopped.");
     process.exit(0);
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+  });
+  process.on("SIGTERM", () => {
+    job.stop();
+    process.exit(0);
+  });
+}
+
+async function main() {
+  const config = loadConfig({ requireGroup: false });
+  fs.mkdirSync(config.authDir, { recursive: true });
+
+  console.log(`Auth dir: ${config.authDir}`);
+  console.log(`Timezone: ${config.timeZone}`);
+  console.log(`Target:   ${config.targetDate}`);
+
+  const sock = await connectWhatsApp(config.authDir);
+
+  if (!config.groupJid) {
+    await setupMode(sock);
+    return;
+  }
+
+  await runCountdown(sock, config);
 }
 
 main().catch((err) => {
-  console.error(err);
-  process.exit(1);
+  console.error("Fatal:", err);
+  // Delay exit so logs flush; still prefer staying up if possible
+  setTimeout(() => process.exit(1), 2000);
 });
