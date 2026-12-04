@@ -8,7 +8,8 @@ import { Boom } from "@hapi/boom";
 import fs from "node:fs";
 import P from "pino";
 
-const logger = P({ level: process.env.LOG_LEVEL || "warn" });
+// Keep Railway logs quiet — Baileys is very chatty otherwise
+const logger = P({ level: process.env.LOG_LEVEL || "silent" });
 
 function digitsOnly(value) {
   return String(value || "").replace(/\D/g, "");
@@ -16,8 +17,6 @@ function digitsOnly(value) {
 
 /**
  * Connect with persistent auth under authDir.
- * Prefer PHONE_NUMBER pairing code (works in Railway logs).
- * Falls back to a scannable QR *image link* (ASCII QR breaks in web logs).
  */
 export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
   fs.mkdirSync(authDir, { recursive: true });
@@ -25,97 +24,94 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
   let sock = null;
   let openedOnce = false;
   let pairingRequested = false;
+  let qrPrinted = false;
+  let reconnectTimer = null;
+  let starting = false;
 
   async function start() {
-    const { state, saveCreds } = await useMultiFileAuthState(authDir);
-    const { version } = await fetchLatestBaileysVersion();
-    const phone = digitsOnly(phoneNumber);
+    if (starting) return;
+    starting = true;
 
-    sock = makeWASocket({
-      version,
-      auth: state,
-      logger,
-      printQRInTerminal: false,
-      browser: Browsers.ubuntu("Relay Countdown"),
-      markOnlineOnConnect: false,
-    });
+    try {
+      const { state, saveCreds } = await useMultiFileAuthState(authDir);
+      const { version } = await fetchLatestBaileysVersion();
+      const phone = digitsOnly(phoneNumber);
 
-    sock.ev.on("creds.update", saveCreds);
+      sock = makeWASocket({
+        version,
+        auth: state,
+        logger,
+        printQRInTerminal: false,
+        browser: Browsers.ubuntu("Relay Countdown"),
+        markOnlineOnConnect: false,
+        syncFullHistory: false,
+      });
 
-    sock.ev.on("connection.update", (update) => {
-      const { connection, lastDisconnect, qr } = update;
+      sock.ev.on("creds.update", saveCreds);
 
-      if (qr) {
-        const qrUrl =
-          "https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=" +
-          encodeURIComponent(qr);
-        console.log("\n========== LINK WHATSAPP ==========");
-        console.log("Railway log QR images are hard to scan.");
-        console.log("Open this link on your phone and scan it in WhatsApp:");
-        console.log(qrUrl);
-        console.log(
-          "WhatsApp → Linked devices → Link a device → scan the image",
-        );
-        if (!phone) {
+      sock.ev.on("connection.update", (update) => {
+        const { connection, lastDisconnect, qr } = update;
+
+        if (qr && !qrPrinted) {
+          qrPrinted = true;
+          const qrUrl =
+            "https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=" +
+            encodeURIComponent(qr);
+          console.log("========== LINK WHATSAPP ==========");
+          console.log("Open this QR image link on your phone:");
+          console.log(qrUrl);
+          if (phone) {
+            console.log("(Or wait for PAIRING CODE below)");
+          } else {
+            console.log("Tip: set PHONE_NUMBER=91XXXXXXXXXX for a pairing code.");
+          }
+          console.log("===================================");
+        }
+
+        if (connection === "open") {
+          console.log("WhatsApp connected.");
+          openedOnce = true;
+          qrPrinted = false; // allow new QR only after a future logout
+        }
+
+        if (connection === "close") {
+          const status = new Boom(lastDisconnect?.error)?.output?.statusCode;
+          const loggedOut = status === DisconnectReason.loggedOut;
           console.log(
-            "\nBetter: set Railway variable PHONE_NUMBER=91XXXXXXXXXX",
-            "\n(your number with country code, digits only), redeploy,",
-            "\nthen use the pairing code from logs instead.",
+            `Connection closed (${status}). ${loggedOut ? "Logged out." : "Will reconnect once…"}`,
           );
-        }
-        console.log("===================================\n");
-      }
-
-      if (connection === "open") {
-        console.log("WhatsApp connected.");
-        openedOnce = true;
-      }
-
-      if (connection === "close") {
-        const status = new Boom(lastDisconnect?.error)?.output?.statusCode;
-        const loggedOut = status === DisconnectReason.loggedOut;
-        console.log(
-          `Connection closed (status ${status}). ${
-            loggedOut
-              ? "Logged out — clear the /data volume auth and link again."
-              : "Reconnecting…"
-          }`,
-        );
-        if (loggedOut) {
-          process.exit(1);
-        }
-        setTimeout(() => {
-          start().catch((err) => {
-            console.error("Reconnect failed:", err);
+          if (loggedOut) {
             process.exit(1);
-          });
-        }, 2000);
-      }
-    });
-
-    // Pairing code (recommended on Railway)
-    if (!state.creds.registered && phone && !pairingRequested) {
-      pairingRequested = true;
-      setTimeout(async () => {
-        try {
-          const code = await sock.requestPairingCode(phone);
-          console.log("\n========== PAIRING CODE ==========");
-          console.log(`Phone: ${phone}`);
-          console.log(`Code:  ${code}`);
-          console.log(
-            "On your phone: WhatsApp → Linked devices → Link a device",
-          );
-          console.log('→ "Link with phone number instead" → enter this code');
-          console.log("==================================\n");
-        } catch (err) {
-          console.error("Could not request pairing code:", err.message || err);
-          console.log("Use the QR image link printed above instead.");
+          }
+          if (reconnectTimer) clearTimeout(reconnectTimer);
+          reconnectTimer = setTimeout(() => {
+            starting = false;
+            start().catch((err) => {
+              console.error("Reconnect failed:", err.message || err);
+            });
+          }, 5000);
         }
-      }, 3000);
-    } else if (!state.creds.registered && !phone) {
-      console.log(
-        "\nTip: set PHONE_NUMBER=91XXXXXXXXXX in Railway Variables for an easy pairing code.\n",
-      );
+      });
+
+      if (!state.creds.registered && phone && !pairingRequested) {
+        pairingRequested = true;
+        setTimeout(async () => {
+          try {
+            const code = await sock.requestPairingCode(phone);
+            console.log("========== PAIRING CODE ==========");
+            console.log(`Phone: ${phone}`);
+            console.log(`Code:  ${code}`);
+            console.log(
+              'WhatsApp → Linked devices → Link with phone number instead',
+            );
+            console.log("==================================");
+          } catch (err) {
+            console.error("Pairing code failed:", err.message || err);
+          }
+        }, 3000);
+      }
+    } finally {
+      starting = false;
     }
   }
 
@@ -129,13 +125,9 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
         resolve();
       } else if (Date.now() - started > 10 * 60 * 1000) {
         clearInterval(timer);
-        reject(
-          new Error(
-            "Timed out waiting for WhatsApp (10 min). Use the pairing code or QR image link in the logs.",
-          ),
-        );
+        reject(new Error("Timed out waiting for WhatsApp (10 min)."));
       }
-    }, 200);
+    }, 500);
   });
 
   return new Proxy(
@@ -163,4 +155,20 @@ export async function listGroups(sock) {
 
 export async function renameGroup(sock, groupJid, subject) {
   await sock.groupUpdateSubject(groupJid, subject);
+}
+
+export async function assertGroupAccess(sock, groupJid) {
+  const groups = await listGroups(sock);
+  const match = groups.find((g) => g.id === groupJid);
+  if (!match) {
+    const sample = groups
+      .slice(0, 8)
+      .map((g) => `${g.subject} => ${g.id}`)
+      .join("\n");
+    throw new Error(
+      `GROUP_JID ${groupJid} was not found in your groups.\n` +
+        `Check the variable value. Some of your groups:\n${sample || "(none)"}`,
+    );
+  }
+  return match;
 }
