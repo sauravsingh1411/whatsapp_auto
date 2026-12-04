@@ -161,13 +161,10 @@ export async function assertGroupAccess(sock, groupJid) {
   const groups = await listGroups(sock);
   const match = groups.find((g) => g.id === groupJid);
   if (!match) {
-    const sample = groups
-      .slice(0, 8)
-      .map((g) => `${g.subject} => ${g.id}`)
-      .join("\n");
     throw new Error(
-      `GROUP_JID ${groupJid} was not found in your groups.\n` +
-        `Check the variable value. Some of your groups:\n${sample || "(none)"}`,
+      `GROUP_JID ${groupJid} not found among ${groups.length} groups. ` +
+        `IDs never change — re-copy the exact id for your Christmas group. ` +
+        `Set LIST_GROUPS=1 temporarily if you need to re-list.`,
     );
   }
   return match;

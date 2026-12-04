@@ -21,78 +21,71 @@ async function applyCountdownName(sock, config, reason) {
     ? config.doneName
     : formatGroupName(days, config.nameTemplate, config.zeroName);
 
-  console.log(
-    `[${reason}] Renaming to "${name}" (${past ? "Christmas reached" : `${days} day(s) left`})`,
-  );
+  console.log(`[${reason}] Renaming to: ${name}`);
   await renameGroup(sock, config.groupJid, name);
-  console.log(`[${reason}] Rename OK.`);
+  console.log(`[${reason}] Rename OK`);
   return { past, days, name };
 }
 
-async function setupMode(sock) {
-  console.log(
-    "========== SETUP MODE ==========\n" +
-      "GROUP_JID is empty in Railway Variables.\n" +
-      "Add GROUP_JID=...@g.us on the whatsapp_auto service, then Redeploy.\n" +
-      "================================",
-  );
+async function setupMode(sock, config) {
+  console.log("========== SETUP MODE ==========");
+  console.log("GROUP_JID is missing. Group IDs do NOT change.");
+  console.log("On Railway → whatsapp_auto → Variables, add:");
+  console.log("  GROUP_JID=120363410363086893@g.us");
+  console.log("(use YOUR Christmas group id, then Redeploy)");
+  console.log("================================");
 
-  let printed = false;
-  const printGroups = async () => {
-    try {
-      const groups = await listGroups(sock);
-      if (!groups.length) {
-        console.log("Waiting for groups to sync…");
-        return;
-      }
-      if (printed) return; // print full list once to avoid Railway log rate limits
-      printed = true;
-      console.log(`Your groups (${groups.length}):`);
-      const sorted = [...groups].sort((a, b) =>
-        String(a.subject).localeCompare(String(b.subject)),
-      );
-      for (const g of sorted) {
-        console.log(`- ${g.subject}`);
-        console.log(`  GROUP_JID=${g.id}`);
-      }
-    } catch (err) {
-      console.error("Could not list groups yet:", err.message || err);
+  if (!config.listGroups) {
+    console.log(
+      "Not listing all groups (avoids Railway log limits). Set LIST_GROUPS=1 only if you need the list.",
+    );
+    return;
+  }
+
+  try {
+    await new Promise((r) => setTimeout(r, 5000));
+    const groups = await listGroups(sock);
+    console.log(`Group count: ${groups.length} (showing up to 20)`);
+    const sorted = [...groups]
+      .sort((a, b) => String(a.subject).localeCompare(String(b.subject)))
+      .slice(0, 20);
+    for (const g of sorted) {
+      console.log(`- ${g.subject} | ${g.id}`);
     }
-  };
-
-  setTimeout(printGroups, 5000);
-  setInterval(printGroups, 5 * 60 * 1000);
+  } catch (err) {
+    console.error("List groups failed:", err.message || err);
+  }
 }
 
 async function runCountdown(sock, config) {
   console.log("========== COUNTDOWN MODE ==========");
-  console.log(`GROUP_JID: ${config.groupJid}`);
-  console.log(`Target:    ${config.targetDate} 00:00 ${config.timeZone}`);
-  console.log(`Template:  ${config.nameTemplate}`);
-  console.log("====================================");
+  console.log(`Using GROUP_JID from ${config.groupJidSource}: ${config.groupJid}`);
+  console.log(`Target ${config.targetDate} @ 00:00 ${config.timeZone}`);
+  console.log(`Template: ${config.nameTemplate}`);
 
-  // Give Baileys a moment to sync groups after connect
   await new Promise((r) => setTimeout(r, 5000));
 
   try {
     const g = await assertGroupAccess(sock, config.groupJid);
-    console.log(`Found group: "${g.subject}"`);
+    console.log(`Matched WhatsApp group: ${g.subject}`);
   } catch (err) {
-    console.error(err.message || err);
+    console.error(String(err.message || err));
+    console.log(
+      "Fix: paste the exact GROUP_JID from your Christmas group into Variables and Redeploy.",
+    );
     return;
   }
 
   try {
     const result = await applyCountdownName(sock, config, "startup");
     if (result.past) {
-      console.log("Christmas already reached — final name set.");
+      console.log("Christmas reached — done.");
       return;
     }
   } catch (err) {
-    console.error("Startup rename failed:", err.message || err);
-    console.error(
-      "You must be a group ADMIN (permission to edit group info/name).",
-    );
+    console.error("Rename failed:", err.message || err);
+    console.error("Your WhatsApp account must be ADMIN of that group.");
+    return;
   }
 
   const job = cron.schedule(
@@ -100,10 +93,7 @@ async function runCountdown(sock, config) {
     async () => {
       try {
         const result = await applyCountdownName(sock, config, "midnight");
-        if (result.past) {
-          console.log("Christmas reached — stopping midnight job.");
-          job.stop();
-        }
+        if (result.past) job.stop();
       } catch (err) {
         console.error("Midnight rename failed:", err.message || err);
       }
@@ -111,18 +101,19 @@ async function runCountdown(sock, config) {
     { timezone: config.timeZone },
   );
 
-  console.log(`Scheduled: every day at 00:00 (${config.timeZone}).`);
+  console.log(`Midnight job armed (${config.timeZone}).`);
 }
 
 async function main() {
-  const config = loadConfig({ requireGroup: false });
+  const config = loadConfig();
   fs.mkdirSync(config.authDir, { recursive: true });
 
-  console.log(`Auth dir: ${config.authDir}`);
-  console.log(`Timezone: ${config.timeZone}`);
-  console.log(`Target:   ${config.targetDate}`);
+  console.log(`Auth: ${config.authDir}`);
+  console.log(`TZ: ${config.timeZone} | Target: ${config.targetDate}`);
   console.log(
-    `GROUP_JID env: ${config.groupJid ? config.groupJid : "(NOT SET)"}`,
+    config.groupJid
+      ? `GROUP_JID OK (${config.groupJidSource})`
+      : "GROUP_JID MISSING",
   );
 
   const sock = await connectWhatsApp(config.authDir, {
@@ -130,7 +121,7 @@ async function main() {
   });
 
   if (!config.groupJid) {
-    await setupMode(sock);
+    await setupMode(sock, config);
     return;
   }
 
