@@ -6,6 +6,7 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 import { Boom } from "@hapi/boom";
 import fs from "node:fs";
+import path from "node:path";
 import P from "pino";
 
 // Keep Railway logs quiet — Baileys is very chatty otherwise
@@ -15,8 +16,21 @@ function digitsOnly(value) {
   return String(value || "").replace(/\D/g, "");
 }
 
+function clearAuthDir(authDir) {
+  try {
+    if (!fs.existsSync(authDir)) return;
+    for (const name of fs.readdirSync(authDir)) {
+      fs.rmSync(path.join(authDir, name), { recursive: true, force: true });
+    }
+    console.log(`Cleared dead session in ${authDir}`);
+  } catch (err) {
+    console.error("Could not clear auth dir:", err.message || err);
+  }
+}
+
 /**
  * Connect with persistent auth under authDir.
+ * On WhatsApp logout (401), clears session and waits for a new link.
  */
 export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
   fs.mkdirSync(authDir, { recursive: true });
@@ -57,39 +71,49 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
           const qrUrl =
             "https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=" +
             encodeURIComponent(qr);
-          console.log("========== LINK WHATSAPP ==========");
-          console.log("Open this QR image link on your phone:");
+          console.log("========== LINK WHATSAPP AGAIN ==========");
+          console.log("Session expired / logged out. Re-link once:");
           console.log(qrUrl);
           if (phone) {
             console.log("(Or wait for PAIRING CODE below)");
           } else {
             console.log("Tip: set PHONE_NUMBER=91XXXXXXXXXX for a pairing code.");
           }
-          console.log("===================================");
+          console.log("=========================================");
         }
 
         if (connection === "open") {
           console.log("WhatsApp connected.");
           openedOnce = true;
-          qrPrinted = false; // allow new QR only after a future logout
+          qrPrinted = false;
+          pairingRequested = false;
         }
 
         if (connection === "close") {
           const status = new Boom(lastDisconnect?.error)?.output?.statusCode;
           const loggedOut = status === DisconnectReason.loggedOut;
           console.log(
-            `Connection closed (${status}). ${loggedOut ? "Logged out." : "Will reconnect once…"}`,
+            `Connection closed (${status}). ${
+              loggedOut
+                ? "WhatsApp logged this device out — clearing session and waiting for re-link."
+                : "Will reconnect…"
+            }`,
           );
+
           if (loggedOut) {
-            process.exit(1);
+            clearAuthDir(authDir);
+            pairingRequested = false;
+            qrPrinted = false;
+            openedOnce = false;
           }
+
           if (reconnectTimer) clearTimeout(reconnectTimer);
           reconnectTimer = setTimeout(() => {
             starting = false;
             start().catch((err) => {
               console.error("Reconnect failed:", err.message || err);
             });
-          }, 5000);
+          }, loggedOut ? 2000 : 5000);
         }
       });
 
@@ -102,11 +126,12 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
             console.log(`Phone: ${phone}`);
             console.log(`Code:  ${code}`);
             console.log(
-              'WhatsApp → Linked devices → Link with phone number instead',
+              "WhatsApp → Linked devices → Link with phone number instead",
             );
             console.log("==================================");
           } catch (err) {
             console.error("Pairing code failed:", err.message || err);
+            pairingRequested = false;
           }
         }, 3000);
       }
@@ -117,15 +142,12 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
 
   await start();
 
-  await new Promise((resolve, reject) => {
-    const started = Date.now();
+  // Wait until linked (no hard crash on logout — keep process alive)
+  await new Promise((resolve) => {
     const timer = setInterval(() => {
       if (openedOnce && sock) {
         clearInterval(timer);
         resolve();
-      } else if (Date.now() - started > 10 * 60 * 1000) {
-        clearInterval(timer);
-        reject(new Error("Timed out waiting for WhatsApp (10 min)."));
       }
     }, 500);
   });
