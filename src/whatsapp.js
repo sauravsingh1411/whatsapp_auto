@@ -50,14 +50,23 @@ function statusLabel(status) {
   return map[status] || String(status);
 }
 
+function qrToDataUrl(qr) {
+  // Client-side page can also use external generator; store raw for API
+  return (
+    "https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=" +
+    encodeURIComponent(qr)
+  );
+}
+
 /**
- * Connect once and keep the session alive.
- * Normal drops auto-reconnect with the SAME login (no QR).
- * Only a full WhatsApp logout needs a new QR/pairing.
- *
- * Critical for pairing: do NOT reconnect while the user is typing the code.
+ * Connect and keep session alive.
+ * Uses Baileys >= 7.2.1 (fixes WhatsApp "couldn't link device" companion_reg_refresh).
  */
-export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
+export async function connectWhatsApp(
+  authDir,
+  { phoneNumber } = {},
+  linkUi = null,
+) {
   fs.mkdirSync(authDir, { recursive: true });
   try {
     fs.writeFileSync(path.join(authDir, ".keep"), "1");
@@ -65,7 +74,6 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
     // ignore
   }
 
-  // Optional: set FORCE_RELINK=1 once on Railway to wipe a broken session
   if (String(process.env.FORCE_RELINK || "").trim() === "1") {
     console.log("FORCE_RELINK=1 — wiping auth so you can link fresh.");
     clearAuthDir(authDir);
@@ -74,13 +82,20 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
   let sock = null;
   let openedOnce = false;
   let pairingRequested = false;
-  let qrPrinted = false;
   let reconnectTimer = null;
   let starting = false;
   let backoffMs = 3_000;
   let reconnectAttempt = 0;
-  let waitingForLinkUntil = 0; // pause reconnects while user links
+  let waitingForLinkUntil = 0;
   let lastQr = null;
+
+  const setUi = (partial) => {
+    try {
+      linkUi?.set?.(partial);
+    } catch {
+      // ignore
+    }
+  };
 
   async function endSocket() {
     try {
@@ -97,36 +112,31 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
     if (!sock || !phone || pairingRequested) return;
     pairingRequested = true;
     try {
-      // Give the socket a moment after QR appears
-      await new Promise((r) => setTimeout(r, 1500));
+      await new Promise((r) => setTimeout(r, 2000));
       if (!sock) return;
       const code = await sock.requestPairingCode(phone);
       const pretty = formatPairingCode(code);
-      waitingForLinkUntil = Date.now() + 3 * 60 * 1000; // hold 3 minutes
+      waitingForLinkUntil = Date.now() + 3 * 60 * 1000;
+      setUi({
+        status: "waiting",
+        pairingCode: pretty,
+        phone,
+        message:
+          "Enter this pairing code on your phone (Linked devices → Link with phone number). Or scan the QR above — it refreshes automatically.",
+      });
       console.log("========== PAIRING CODE ==========");
       console.log(`Phone: ${phone}`);
       console.log(`Code:  ${pretty}`);
-      console.log("Enter EXACTLY this code (with the dash if shown).");
-      console.log("Steps on phone:");
-      console.log("  1) WhatsApp → Linked devices");
-      console.log("  2) Link a device");
-      console.log("  3) Link with phone number instead");
-      console.log("  4) Type the code within ~1 minute");
-      console.log("Bot will NOT reconnect for 3 minutes so this code stays valid.");
+      console.log("Prefer the LIVE LINK PAGE QR if code fails.");
       console.log("==================================");
-      if (lastQr) {
-        const qrUrl =
-          "https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=" +
-          encodeURIComponent(lastQr);
-        console.log("If code fails, open this QR image on another phone/laptop and scan it:");
-        console.log(qrUrl);
-      }
     } catch (err) {
       console.error("Pairing code failed:", err.message || err);
       pairingRequested = false;
-      console.log(
-        "Use the QR image link above instead (more reliable than pairing code).",
-      );
+      setUi({
+        status: "waiting",
+        message:
+          "Pairing code refused by WhatsApp. Scan the live QR on this page instead.",
+      });
     }
   }
 
@@ -141,10 +151,16 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
       const { version } = await fetchLatestBaileysVersion();
       const phone = digitsOnly(phoneNumber);
 
-      // Fresh link attempt flags each new unregistered socket
       if (!state.creds.registered) {
         pairingRequested = false;
-        qrPrinted = false;
+        setUi({
+          status: "waiting",
+          message:
+            "Waiting for WhatsApp link… Open this page, then scan the QR (it auto-refreshes).",
+          pairingCode: "",
+          qrDataUrl: "",
+          phone,
+        });
       }
 
       sock = makeWASocket({
@@ -152,7 +168,6 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
         auth: state,
         logger,
         printQRInTerminal: false,
-        // Ubuntu/Chrome is more reliable for pairing than macOS Desktop
         browser: Browsers.ubuntu("Chrome"),
         markOnlineOnConnect: false,
         syncFullHistory: false,
@@ -171,26 +186,19 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
         if (qr) {
           lastQr = qr;
           waitingForLinkUntil = Date.now() + 3 * 60 * 1000;
-          if (!qrPrinted) {
-            qrPrinted = true;
-            const qrUrl =
-              "https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=" +
-              encodeURIComponent(qr);
-            console.log("========== LINK WHATSAPP ==========");
-            console.log("BEST METHOD — open this QR image and scan it:");
-            console.log(qrUrl);
-            console.log(
-              "On phone: WhatsApp → Linked devices → Link a device → scan the image.",
-            );
-            if (phone) {
-              console.log("Also requesting a pairing code as backup…");
-            } else {
-              console.log(
-                "Tip: set PHONE_NUMBER=91XXXXXXXXXX for a pairing-code backup.",
-              );
-            }
-            console.log("===================================");
-          }
+          const qrDataUrl = qrToDataUrl(qr);
+          setUi({
+            status: "waiting",
+            qrDataUrl,
+            message:
+              "Scan this QR NOW (refreshes every few seconds). WhatsApp → Linked devices → Link a device.",
+          });
+          console.log("========== FRESH QR ==========");
+          console.log("Open your Railway public URL in a browser and scan there.");
+          console.log("Or open this image quickly (expires fast):");
+          console.log(qrDataUrl);
+          console.log("==============================");
+
           if (phone && !state.creds.registered) {
             requestPairing(phone);
           }
@@ -201,11 +209,16 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
             "WhatsApp connected (session saved — auto-reconnect on normal drops).",
           );
           openedOnce = true;
-          qrPrinted = false;
           pairingRequested = false;
           waitingForLinkUntil = 0;
           backoffMs = 3_000;
           reconnectAttempt = 0;
+          setUi({
+            status: "connected",
+            qrDataUrl: "",
+            pairingCode: "",
+            message: "Connected. You can close this page. Midnight rename is active.",
+          });
         }
 
         if (connection === "close") {
@@ -222,19 +235,23 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
             );
             clearAuthDir(authDir);
             pairingRequested = false;
-            qrPrinted = false;
             openedOnce = false;
             waitingForLinkUntil = 0;
             backoffMs = 5_000;
+            setUi({
+              status: "waiting",
+              message: "Logged out. Fresh QR will appear — scan again.",
+              qrDataUrl: "",
+              pairingCode: "",
+            });
           } else if (replaced) {
             console.log(
               `Connection closed (${label}). Another linked session replaced this one. Waiting, then reconnecting with SAME login…`,
             );
             backoffMs = Math.max(backoffMs, 15_000);
           } else if (!openedOnce && holdMs > 0) {
-            // User is mid-link — do NOT kill the pairing code with a fast restart
             console.log(
-              `Connection closed (${label}) while waiting for you to link. Holding ${Math.ceil(holdMs / 1000)}s so your code/QR stays usable…`,
+              `Connection closed (${label}) while waiting for link. Holding ${Math.ceil(holdMs / 1000)}s…`,
             );
           } else {
             reconnectAttempt += 1;

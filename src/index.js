@@ -6,6 +6,7 @@ import {
   isPastTargetDate,
 } from "./countdown.js";
 import { loadConfig } from "./config.js";
+import { createLinkServer } from "./link-server.js";
 import {
   assertGroupAccess,
   connectWhatsApp,
@@ -115,10 +116,18 @@ async function main() {
       ? `GROUP_JID OK (${config.groupJidSource})`
       : "GROUP_JID MISSING",
   );
+  console.log(
+    "If QR fails: WhatsApp → Linked devices → remove old devices (max 4). Use Baileys 7.2.1+.",
+  );
 
-  const sock = await connectWhatsApp(config.authDir, {
-    phoneNumber: config.phoneNumber,
-  });
+  const linkUi = createLinkServer();
+  await linkUi.listen(Number(process.env.PORT) || 3847);
+
+  const sock = await connectWhatsApp(
+    config.authDir,
+    { phoneNumber: config.phoneNumber },
+    linkUi,
+  );
 
   if (!config.groupJid) {
     await setupMode(sock, config);

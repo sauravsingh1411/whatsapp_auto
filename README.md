@@ -37,23 +37,22 @@ https://github.com/sauravsingh1411/whatsapp_auto
 | `AUTH_DIR` | `/data/auth_info` |
 | `GROUP_JID` | *(add after linking — see below)* |
 
-### 5. Link WhatsApp (use QR image — pairing code is backup)
+### 5. Link WhatsApp (live page — do not use old log QR links)
 
-Railway ASCII QR does **not** scan. Use the **QR image link** in logs:
+Old QR links in logs **expire in seconds** → WhatsApp shows “check your QR” / “can’t link”.
 
-1. Set `PHONE_NUMBER=91XXXXXXXXXX` and **Redeploy**
-2. Open **Deploy Logs**
-3. Find `BEST METHOD — open this QR image` → open that `api.qrserver.com` link
-4. On phone: **WhatsApp → Linked devices → Link a device** → scan that image
-5. Prefer QR. Pairing code (`ABCD-EFGH`) is only a backup — enter it within ~1 minute
+1. On phone: **WhatsApp → Linked devices** → remove unused devices (WhatsApp allows only a few)
+2. Railway → your service → **Settings → Networking / Public Networking** → generate a domain
+3. Variables: `PHONE_NUMBER=91XXXXXXXXXX`, `FORCE_RELINK=1` (once), then **Redeploy**
+4. Open the Railway public URL in a browser — you get a **live QR page that auto-refreshes**
+5. Phone → **Linked devices → Link a device** → scan the QR on that page immediately
+6. When page says **Connected**, delete `FORCE_RELINK` (or set `0`) and redeploy once
 
-If login keeps failing after a logout:
-1. Add variable `FORCE_RELINK=1`
-2. Redeploy once
-3. Link again with the new QR
-4. **Delete** `FORCE_RELINK` (or set to `0`) and redeploy so it does not wipe login every time
+Pairing code on the page is backup only. Prefer the live QR.
 
 You must be a **group admin**.
+
+Uses Baileys **7.2.1+** (fixes WhatsApp “couldn’t link device” bug).
 
 ### 6. Done
 You should see:
