@@ -37,20 +37,23 @@ https://github.com/sauravsingh1411/whatsapp_auto
 | `AUTH_DIR` | `/data/auth_info` |
 | `GROUP_JID` | *(add after linking — see below)* |
 
-### 5. Link WhatsApp (pairing code — not the broken ASCII QR)
+### 5. Link WhatsApp (use QR image — pairing code is backup)
 
-Railway log QR art does **not** scan. Use a pairing code instead:
+Railway ASCII QR does **not** scan. Use the **QR image link** in logs:
 
-1. Set `PHONE_NUMBER` and **Redeploy**
+1. Set `PHONE_NUMBER=91XXXXXXXXXX` and **Redeploy**
 2. Open **Deploy Logs**
-3. Wait for a line like `Code:  ABCD-EFGH`
-4. On your phone: **WhatsApp → Linked devices → Link a device → Link with phone number instead** → enter that code
-5. Logs will print your groups with `GROUP_JID=...`
-6. Paste `GROUP_JID` into Variables → **Redeploy**
+3. Find `BEST METHOD — open this QR image` → open that `api.qrserver.com` link
+4. On phone: **WhatsApp → Linked devices → Link a device** → scan that image
+5. Prefer QR. Pairing code (`ABCD-EFGH`) is only a backup — enter it within ~1 minute
+
+If login keeps failing after a logout:
+1. Add variable `FORCE_RELINK=1`
+2. Redeploy once
+3. Link again with the new QR
+4. **Delete** `FORCE_RELINK` (or set to `0`) and redeploy so it does not wipe login every time
 
 You must be a **group admin**.
-
-Fallback: logs also print a **QR image URL** (`api.qrserver.com/...`) — open that link on your phone and scan the image in WhatsApp.
 
 ### 6. Done
 You should see:

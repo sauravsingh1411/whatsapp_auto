@@ -15,11 +15,18 @@ function digitsOnly(value) {
   return String(value || "").replace(/\D/g, "");
 }
 
+function formatPairingCode(code) {
+  const raw = String(code || "")
+    .replace(/[^A-Za-z0-9]/g, "")
+    .toUpperCase();
+  if (raw.length === 8) return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+  return String(code || "");
+}
+
 function clearAuthDir(authDir) {
   try {
     if (!fs.existsSync(authDir)) return;
     for (const name of fs.readdirSync(authDir)) {
-      // Keep a tiny marker so the volume mount still looks used
       if (name === ".keep") continue;
       fs.rmSync(path.join(authDir, name), { recursive: true, force: true });
     }
@@ -47,6 +54,8 @@ function statusLabel(status) {
  * Connect once and keep the session alive.
  * Normal drops auto-reconnect with the SAME login (no QR).
  * Only a full WhatsApp logout needs a new QR/pairing.
+ *
+ * Critical for pairing: do NOT reconnect while the user is typing the code.
  */
 export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
   fs.mkdirSync(authDir, { recursive: true });
@@ -54,6 +63,12 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
     fs.writeFileSync(path.join(authDir, ".keep"), "1");
   } catch {
     // ignore
+  }
+
+  // Optional: set FORCE_RELINK=1 once on Railway to wipe a broken session
+  if (String(process.env.FORCE_RELINK || "").trim() === "1") {
+    console.log("FORCE_RELINK=1 — wiping auth so you can link fresh.");
+    clearAuthDir(authDir);
   }
 
   let sock = null;
@@ -64,6 +79,8 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
   let starting = false;
   let backoffMs = 3_000;
   let reconnectAttempt = 0;
+  let waitingForLinkUntil = 0; // pause reconnects while user links
+  let lastQr = null;
 
   async function endSocket() {
     try {
@@ -74,6 +91,43 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
       // ignore
     }
     sock = null;
+  }
+
+  async function requestPairing(phone) {
+    if (!sock || !phone || pairingRequested) return;
+    pairingRequested = true;
+    try {
+      // Give the socket a moment after QR appears
+      await new Promise((r) => setTimeout(r, 1500));
+      if (!sock) return;
+      const code = await sock.requestPairingCode(phone);
+      const pretty = formatPairingCode(code);
+      waitingForLinkUntil = Date.now() + 3 * 60 * 1000; // hold 3 minutes
+      console.log("========== PAIRING CODE ==========");
+      console.log(`Phone: ${phone}`);
+      console.log(`Code:  ${pretty}`);
+      console.log("Enter EXACTLY this code (with the dash if shown).");
+      console.log("Steps on phone:");
+      console.log("  1) WhatsApp → Linked devices");
+      console.log("  2) Link a device");
+      console.log("  3) Link with phone number instead");
+      console.log("  4) Type the code within ~1 minute");
+      console.log("Bot will NOT reconnect for 3 minutes so this code stays valid.");
+      console.log("==================================");
+      if (lastQr) {
+        const qrUrl =
+          "https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=" +
+          encodeURIComponent(lastQr);
+        console.log("If code fails, open this QR image on another phone/laptop and scan it:");
+        console.log(qrUrl);
+      }
+    } catch (err) {
+      console.error("Pairing code failed:", err.message || err);
+      pairingRequested = false;
+      console.log(
+        "Use the QR image link above instead (more reliable than pairing code).",
+      );
+    }
   }
 
   async function start() {
@@ -87,13 +141,19 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
       const { version } = await fetchLatestBaileysVersion();
       const phone = digitsOnly(phoneNumber);
 
+      // Fresh link attempt flags each new unregistered socket
+      if (!state.creds.registered) {
+        pairingRequested = false;
+        qrPrinted = false;
+      }
+
       sock = makeWASocket({
         version,
         auth: state,
         logger,
         printQRInTerminal: false,
-        // Look like normal WhatsApp Web Desktop (helps session stickiness)
-        browser: Browsers.macOS("Desktop"),
+        // Ubuntu/Chrome is more reliable for pairing than macOS Desktop
+        browser: Browsers.ubuntu("Chrome"),
         markOnlineOnConnect: false,
         syncFullHistory: false,
         generateHighQualityLinkPreview: false,
@@ -108,27 +168,42 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
       sock.ev.on("connection.update", (update) => {
         const { connection, lastDisconnect, qr } = update;
 
-        if (qr && !qrPrinted) {
-          qrPrinted = true;
-          const qrUrl =
-            "https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=" +
-            encodeURIComponent(qr);
-          console.log("========== LINK WHATSAPP ==========");
-          console.log("One-time link needed (or after WhatsApp fully logs you out):");
-          console.log(qrUrl);
-          if (phone) {
-            console.log("(Or wait for PAIRING CODE below)");
-          } else {
-            console.log("Tip: set PHONE_NUMBER=91XXXXXXXXXX for a pairing code.");
+        if (qr) {
+          lastQr = qr;
+          waitingForLinkUntil = Date.now() + 3 * 60 * 1000;
+          if (!qrPrinted) {
+            qrPrinted = true;
+            const qrUrl =
+              "https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=" +
+              encodeURIComponent(qr);
+            console.log("========== LINK WHATSAPP ==========");
+            console.log("BEST METHOD — open this QR image and scan it:");
+            console.log(qrUrl);
+            console.log(
+              "On phone: WhatsApp → Linked devices → Link a device → scan the image.",
+            );
+            if (phone) {
+              console.log("Also requesting a pairing code as backup…");
+            } else {
+              console.log(
+                "Tip: set PHONE_NUMBER=91XXXXXXXXXX for a pairing-code backup.",
+              );
+            }
+            console.log("===================================");
           }
-          console.log("===================================");
+          if (phone && !state.creds.registered) {
+            requestPairing(phone);
+          }
         }
 
         if (connection === "open") {
-          console.log("WhatsApp connected (session saved — auto-reconnect on normal drops).");
+          console.log(
+            "WhatsApp connected (session saved — auto-reconnect on normal drops).",
+          );
           openedOnce = true;
           qrPrinted = false;
           pairingRequested = false;
+          waitingForLinkUntil = 0;
           backoffMs = 3_000;
           reconnectAttempt = 0;
         }
@@ -139,6 +214,7 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
           const badSession = status === DisconnectReason.badSession;
           const replaced = status === DisconnectReason.connectionReplaced;
           const label = statusLabel(status);
+          const holdMs = waitingForLinkUntil - Date.now();
 
           if (loggedOut || badSession) {
             console.log(
@@ -148,13 +224,18 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
             pairingRequested = false;
             qrPrinted = false;
             openedOnce = false;
+            waitingForLinkUntil = 0;
             backoffMs = 5_000;
           } else if (replaced) {
-            // Another WhatsApp Web / redeploy took the seat — wait longer, keep auth
             console.log(
               `Connection closed (${label}). Another linked session replaced this one. Waiting, then reconnecting with SAME login…`,
             );
             backoffMs = Math.max(backoffMs, 15_000);
+          } else if (!openedOnce && holdMs > 0) {
+            // User is mid-link — do NOT kill the pairing code with a fast restart
+            console.log(
+              `Connection closed (${label}) while waiting for you to link. Holding ${Math.ceil(holdMs / 1000)}s so your code/QR stays usable…`,
+            );
           } else {
             reconnectAttempt += 1;
             console.log(
@@ -163,10 +244,13 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
           }
 
           if (reconnectTimer) clearTimeout(reconnectTimer);
-          const wait = loggedOut || badSession ? 5_000 : backoffMs;
+          let wait = loggedOut || badSession ? 5_000 : backoffMs;
+          if (!openedOnce && holdMs > 0 && !loggedOut && !badSession) {
+            wait = Math.max(holdMs, 5_000);
+          }
           reconnectTimer = setTimeout(() => {
             starting = false;
-            if (!loggedOut && !badSession) {
+            if (!loggedOut && !badSession && openedOnce) {
               backoffMs = Math.min(backoffMs * 2, 60_000);
             }
             start().catch((err) => {
@@ -176,25 +260,6 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
           }, wait);
         }
       });
-
-      if (!state.creds.registered && phone && !pairingRequested) {
-        pairingRequested = true;
-        setTimeout(async () => {
-          try {
-            const code = await sock.requestPairingCode(phone);
-            console.log("========== PAIRING CODE ==========");
-            console.log(`Phone: ${phone}`);
-            console.log(`Code:  ${code}`);
-            console.log(
-              "WhatsApp → Linked devices → Link with phone number instead",
-            );
-            console.log("==================================");
-          } catch (err) {
-            console.error("Pairing code failed:", err.message || err);
-            pairingRequested = false;
-          }
-        }, 3000);
-      }
     } catch (err) {
       console.error("Start failed:", err.message || err);
       if (reconnectTimer) clearTimeout(reconnectTimer);
@@ -221,7 +286,6 @@ export async function connectWhatsApp(authDir, { phoneNumber } = {}) {
     }, 500);
   });
 
-  // Quiet heartbeat so you know the process is still alive
   setInterval(() => {
     console.log(
       `Heartbeat: WhatsApp ${openedOnce && sock ? "session alive" : "waiting to link"}`,
